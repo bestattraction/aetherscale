@@ -1011,7 +1011,7 @@ impl AetherScaleApp {
         }
     }
 
-    fn trigger_model_download(&mut self, label: String, files: Vec<(PathBuf, String)>) {
+    fn trigger_model_download(&mut self, label: String, files: Vec<(PathBuf, String, String)>) {
         if self.is_downloading_model || files.is_empty() {
             return;
         }
@@ -1025,7 +1025,7 @@ impl AetherScaleApp {
             use std::io::{Read, Write};
 
             let total_files = files.len().max(1) as f32;
-            for (f_idx, (dest_path, url)) in files.into_iter().enumerate() {
+            for (f_idx, (dest_path, primary_url, fallback_url)) in files.into_iter().enumerate() {
                 if let Some(parent) = dest_path.parent() {
                     if let Err(e) = std::fs::create_dir_all(parent) {
                         let _ = tx.send(WorkerMessage::ModelDownloadError(format!("Gagal membuat folder: {}", e)));
@@ -1033,12 +1033,15 @@ impl AetherScaleApp {
                     }
                 }
                 let tmp_path = dest_path.with_extension("part");
-                let resp = match ureq::get(&url).call() {
+                let resp = match ureq::get(&primary_url).call() {
                     Ok(r) => r,
-                    Err(e) => {
-                        let _ = tx.send(WorkerMessage::ModelDownloadError(format!("Gagal mengunduh {}: {}", label, e)));
-                        return;
-                    }
+                    Err(_) => match ureq::get(&fallback_url).call() {
+                        Ok(r2) => r2,
+                        Err(e) => {
+                            let _ = tx.send(WorkerMessage::ModelDownloadError(format!("Gagal mengunduh {}: {}", label, e)));
+                            return;
+                        }
+                    },
                 };
                 let content_len = resp
                     .headers()
@@ -2527,6 +2530,7 @@ impl eframe::App for AetherScaleApp {
                                             "BiRefNet-lite".to_string(),
                                             vec![(
                                                 dir.join("BiRefNet-lite.onnx"),
+                                                "https://github.com/bestattraction/aetherscale/releases/download/models-v1/BiRefNet-lite.onnx".to_string(),
                                                 "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx".to_string(),
                                             )],
                                         );
@@ -2626,16 +2630,21 @@ impl eframe::App for AetherScaleApp {
                                         EngineKind::Onnx => {
                                             let dir = Self::writable_models_dir(&self.onnx_models_dir, "models_onnx");
                                             self.onnx_models_dir = dir.clone();
-                                            let url = match sel_model.id {
+                                            let fname = format!("{}.onnx", sel_model.id);
+                                            let mirror_url = format!(
+                                                "https://github.com/bestattraction/aetherscale/releases/download/models-v1/{}",
+                                                fname
+                                            );
+                                            let fallback_url = match sel_model.id {
                                                 "WinkyUpscaler2-Fast_x4_dynamic" => "https://github.com/zyromay/WinkyUpscaler-2/releases/download/v2.0/WinkyUpscaler2-Fast_x4_dynamic.onnx",
                                                 _ => "https://github.com/zyromay/WinkyUpscaler-2/releases/download/v2.0/WinkyUpscaler2-Detailed_x4_dynamic.onnx",
                                             };
-                                            vec![(dir.join(format!("{}.onnx", sel_model.id)), url.to_string())]
+                                            vec![(dir.join(&fname), mirror_url, fallback_url.to_string())]
                                         }
                                         EngineKind::Ncnn => {
                                             let dir = Self::writable_models_dir(&self.models_dir, "models_ncnn");
                                             self.models_dir = dir.clone();
-                                            let (param_url, bin_url) = match sel_model.id {
+                                            let (param_fb, bin_fb) = match sel_model.id {
                                                 "4xNomos8kSC" => (
                                                     "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.param",
                                                     "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.bin",
@@ -2658,8 +2667,16 @@ impl eframe::App for AetherScaleApp {
                                                 ),
                                             };
                                             vec![
-                                                (dir.join(format!("{}.param", sel_model.id)), param_url.to_string()),
-                                                (dir.join(format!("{}.bin", sel_model.id)), bin_url.to_string()),
+                                                (
+                                                    dir.join(format!("{}.param", sel_model.id)),
+                                                    format!("https://github.com/bestattraction/aetherscale/releases/download/models-v1/{}.param", sel_model.id),
+                                                    param_fb.to_string(),
+                                                ),
+                                                (
+                                                    dir.join(format!("{}.bin", sel_model.id)),
+                                                    format!("https://github.com/bestattraction/aetherscale/releases/download/models-v1/{}.bin", sel_model.id),
+                                                    bin_fb.to_string(),
+                                                ),
                                             ]
                                         }
                                     };

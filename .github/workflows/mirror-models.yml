@@ -1,0 +1,46 @@
+name: Mirror AI Models to Release (models-v1)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mirror-models:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all ONNX & NCNN models on GitHub runner
+        run: |
+          mkdir -p mirrored_models
+
+          # ONNX models
+          curl -fL "https://github.com/zyromay/WinkyUpscaler-2/releases/download/v2.0/WinkyUpscaler2-Fast_x4_dynamic.onnx" -o mirrored_models/WinkyUpscaler2-Fast_x4_dynamic.onnx
+          curl -fL "https://github.com/zyromay/WinkyUpscaler-2/releases/download/v2.0/WinkyUpscaler2-Detailed_x4_dynamic.onnx" -o mirrored_models/WinkyUpscaler2-Detailed_x4_dynamic.onnx
+          curl -fL "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx" -o mirrored_models/BiRefNet-lite.onnx
+
+          # NCNN models
+          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.param" -o mirrored_models/4xNomos8kSC.param
+          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.bin" -o mirrored_models/4xNomos8kSC.bin
+
+          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4x_NMKD-Siax_200k.param" -o mirrored_models/4x_NMKD-Siax_200k.param
+          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4x_NMKD-Siax_200k.bin" -o mirrored_models/4x_NMKD-Siax_200k.bin
+
+          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.param" -o mirrored_models/4x_foolhardy_Remacri.param
+          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.bin" -o mirrored_models/4x_foolhardy_Remacri.bin
+
+          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.param" -o mirrored_models/4x-UltraSharp.param
+          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.bin" -o mirrored_models/4x-UltraSharp.bin
+
+          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.param" -o mirrored_models/4x-AnimeSharp.param
+          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.bin" -o mirrored_models/4x-AnimeSharp.bin
+
+          ls -lh mirrored_models
+
+      - name: Publish to models-v1 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: models-v1
+          name: "AI Models Mirror (v1)"
+          body: "Mirrored ONNX (WinkyUpscaler-2, BiRefNet-lite) & NCNN Vulkan models for AetherScale Studio."
+          files: mirrored_models/*
