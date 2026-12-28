@@ -2635,15 +2635,31 @@ impl eframe::App for AetherScaleApp {
                                         EngineKind::Ncnn => {
                                             let dir = Self::writable_models_dir(&self.models_dir, "models_ncnn");
                                             self.models_dir = dir.clone();
+                                            let (param_url, bin_url) = match sel_model.id {
+                                                "4xNomos8kSC" => (
+                                                    "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.param",
+                                                    "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.bin",
+                                                ),
+                                                "4x_NMKD-Siax_200k" => (
+                                                    "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4x_NMKD-Siax_200k.param",
+                                                    "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4x_NMKD-Siax_200k.bin",
+                                                ),
+                                                "4x_foolhardy_Remacri" => (
+                                                    "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.param",
+                                                    "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.bin",
+                                                ),
+                                                "4x-UltraSharp" => (
+                                                    "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.param",
+                                                    "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.bin",
+                                                ),
+                                                _ => (
+                                                    "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.param",
+                                                    "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.bin",
+                                                ),
+                                            };
                                             vec![
-                                                (
-                                                    dir.join(format!("{}.param", sel_model.id)),
-                                                    format!("https://github.com/bestattraction/aetherscale/releases/download/models-v1/{}.param", sel_model.id),
-                                                ),
-                                                (
-                                                    dir.join(format!("{}.bin", sel_model.id)),
-                                                    format!("https://github.com/bestattraction/aetherscale/releases/download/models-v1/{}.bin", sel_model.id),
-                                                ),
+                                                (dir.join(format!("{}.param", sel_model.id)), param_url.to_string()),
+                                                (dir.join(format!("{}.bin", sel_model.id)), bin_url.to_string()),
                                             ]
                                         }
                                     };
