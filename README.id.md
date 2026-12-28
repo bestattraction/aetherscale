@@ -42,7 +42,10 @@ Aplikasi desktop native (**Rust + egui**) untuk **AI Image Upscaling**, **Pengha
 
 Unduh rilis terbaru dari [GitHub Releases](https://github.com/bestattraction/aetherscale/releases):
 - **Windows:** `AetherScale_Studio-Setup.exe` (installer) atau `AetherScale_Studio-windows-x64.zip` (portabel)
-- **Linux (Debian/Ubuntu):** `aetherscale-studio_<versi>_amd64.deb` atau `AetherScale_Studio-linux-x64.tar.gz` (portabel)
+- **Linux (Universal):** `AetherScale_Studio-x86_64.AppImage` atau `AetherScale_Studio-linux-x64.tar.gz` (portabel)
+- **Linux (Debian / Ubuntu / Mint):** `aetherscale-studio_<versi>_amd64.deb`
+- **Linux (Fedora / openSUSE / RHEL):** `aetherscale-studio-<versi>-1.x86_64.rpm`
+- **Linux (Arch / Manjaro / EndeavourOS):** `aetherscale-studio-<versi>-1-x86_64.pkg.tar.zst` (`sudo pacman -U ...`) atau [PKGBUILD](installer/arch/PKGBUILD)
 
 ---
 

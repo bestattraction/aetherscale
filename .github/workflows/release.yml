@@ -88,7 +88,7 @@ jobs:
       - name: Install Linux GUI dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libgtk-3-dev libvulkan1
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libgtk-3-dev libvulkan1 rpm zstd
 
       - name: Test & Build Linux Release
         working-directory: aetherscale_rs
@@ -194,10 +194,90 @@ jobs:
           chmod +x /tmp/appimagetool.AppImage
           ARCH=x86_64 /tmp/appimagetool.AppImage --appimage-extract-and-run "$APPDIR" "AetherScale_Studio-x86_64.AppImage"
 
+          # RPM package (Fedora / openSUSE / RHEL)
+          RPM_ROOT="$HOME/rpmbuild"
+          mkdir -p "$RPM_ROOT"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cat > "$RPM_ROOT/SPECS/aetherscale-studio.spec" << EOF
+          Name:           aetherscale-studio
+          Version:        ${VER}
+          Release:        1%{?dist}
+          Summary:        Native AI Image Upscaler, Background Remover & Converter
+          License:        MIT
+          URL:            https://github.com/bestattraction/aetherscale
+          Requires:       gtk3, vulkan-loader, libxkbcommon
+          AutoReqProv:    no
+
+          %description
+          Native AI Image Upscaler, Background Remover & Converter (Vulkan + ONNX).
+
+          %install
+          mkdir -p %{buildroot}/opt/aetherscale-studio
+          mkdir -p %{buildroot}/usr/bin
+          mkdir -p %{buildroot}/usr/share/applications
+          mkdir -p %{buildroot}/usr/share/icons/hicolor/256x256/apps
+          cp -r ${GITHUB_WORKSPACE}/dist_linux/* %{buildroot}/opt/aetherscale-studio/
+          cp ${GITHUB_WORKSPACE}/app_icon.png %{buildroot}/usr/share/icons/hicolor/256x256/apps/aetherscale-studio.png
+          cat > %{buildroot}/usr/bin/aetherscale-studio << 'SH'
+          #!/bin/sh
+          exec /opt/aetherscale-studio/AetherScale_Studio "\$@"
+          SH
+          chmod 755 %{buildroot}/usr/bin/aetherscale-studio
+          cat > %{buildroot}/usr/share/applications/aetherscale-studio.desktop << 'DESK'
+          [Desktop Entry]
+          Name=AetherScale Studio
+          Comment=AI Image Upscaler, Background Remover & Converter
+          Exec=/usr/bin/aetherscale-studio
+          Icon=aetherscale-studio
+          Terminal=false
+          Type=Application
+          Categories=Graphics;Photography;
+          DESK
+
+          %files
+          /opt/aetherscale-studio
+          /usr/bin/aetherscale-studio
+          /usr/share/applications/aetherscale-studio.desktop
+          /usr/share/icons/hicolor/256x256/apps/aetherscale-studio.png
+          EOF
+          rpmbuild -bb --target x86_64 "$RPM_ROOT/SPECS/aetherscale-studio.spec"
+          cp "$RPM_ROOT/RPMS/x86_64/"*.rpm "./aetherscale-studio-${VER}-1.x86_64.rpm"
+
+          # Arch Linux package (.pkg.tar.zst)
+          ARCH_PKG_DIR="arch_pkg"
+          mkdir -p "$ARCH_PKG_DIR/opt/aetherscale-studio"
+          mkdir -p "$ARCH_PKG_DIR/usr/bin"
+          mkdir -p "$ARCH_PKG_DIR/usr/share/applications"
+          mkdir -p "$ARCH_PKG_DIR/usr/share/icons/hicolor/256x256/apps"
+          cp -r dist_linux/* "$ARCH_PKG_DIR/opt/aetherscale-studio/"
+          cp app_icon.png "$ARCH_PKG_DIR/usr/share/icons/hicolor/256x256/apps/aetherscale-studio.png"
+          cp "$DEB_DIR/usr/bin/aetherscale-studio" "$ARCH_PKG_DIR/usr/bin/aetherscale-studio"
+          cp "$DEB_DIR/usr/share/applications/aetherscale-studio.desktop" "$ARCH_PKG_DIR/usr/share/applications/aetherscale-studio.desktop"
+
+          PKG_SIZE=$(du -sb "$ARCH_PKG_DIR" | awk '{print $1}')
+          BUILD_DATE=$(date +%s)
+          cat > "$ARCH_PKG_DIR/.PKGINFO" << EOF
+          pkgname = aetherscale-studio
+          pkgbase = aetherscale-studio
+          pkgver = ${VER}-1
+          pkgdesc = Native AI Image Upscaler, Background Remover & Converter
+          url = https://github.com/bestattraction/aetherscale
+          builddate = ${BUILD_DATE}
+          packager = AetherScale CI <https://github.com/bestattraction/aetherscale>
+          size = ${PKG_SIZE}
+          arch = x86_64
+          license = MIT
+          depend = gtk3
+          depend = vulkan-icd-loader
+          depend = libxkbcommon
+          EOF
+          (cd "$ARCH_PKG_DIR" && tar --zstd -cf "../aetherscale-studio-${VER}-1-x86_64.pkg.tar.zst" .PKGINFO opt usr)
+
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           files: |
             AetherScale_Studio-x86_64.AppImage
             aetherscale-studio_*_amd64.deb
+            aetherscale-studio-*.x86_64.rpm
+            aetherscale-studio-*-x86_64.pkg.tar.zst
             AetherScale_Studio-linux-x64.tar.gz
