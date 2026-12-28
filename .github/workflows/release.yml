@@ -77,7 +77,7 @@ jobs:
             AetherScale_Studio-windows-x64.zip
 
   build-linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -163,9 +163,41 @@ jobs:
 
           dpkg-deb --build "$DEB_DIR" "aetherscale-studio_${VER}_amd64.deb"
 
+          # Universal AppImage (works across Ubuntu, Debian, Fedora, Arch, openSUSE, etc.)
+          APPDIR="AppDir"
+          mkdir -p "$APPDIR/usr/bin"
+          mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+          cp -r dist_linux/* "$APPDIR/usr/bin/"
+          cp app_icon.png "$APPDIR/aetherscale-studio.png"
+          cp app_icon.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/aetherscale-studio.png"
+
+          cat > "$APPDIR/aetherscale-studio.desktop" << 'EOF'
+          [Desktop Entry]
+          Name=AetherScale Studio
+          Comment=AI Image Upscaler, Background Remover & Converter
+          Exec=AetherScale_Studio
+          Icon=aetherscale-studio
+          Terminal=false
+          Type=Application
+          Categories=Graphics;Photography;
+          EOF
+
+          cat > "$APPDIR/AppRun" << 'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export LD_LIBRARY_PATH="$HERE/usr/bin:${LD_LIBRARY_PATH:-}"
+          exec "$HERE/usr/bin/AetherScale_Studio" "$@"
+          EOF
+          chmod +x "$APPDIR/AppRun"
+
+          curl -fL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o /tmp/appimagetool.AppImage
+          chmod +x /tmp/appimagetool.AppImage
+          ARCH=x86_64 /tmp/appimagetool.AppImage --appimage-extract-and-run "$APPDIR" "AetherScale_Studio-x86_64.AppImage"
+
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           files: |
+            AetherScale_Studio-x86_64.AppImage
             aetherscale-studio_*_amd64.deb
             AetherScale_Studio-linux-x64.tar.gz
