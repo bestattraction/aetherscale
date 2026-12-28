@@ -25,7 +25,7 @@ jobs:
           cargo test
           cargo build --release
 
-      - name: Download ONNX Runtime DirectML & Upscayl NCNN Binary
+      - name: Stage Windows Files & Package Portable ZIP + Setup EXE
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist_win/bin | Out-Null
@@ -56,12 +56,25 @@ jobs:
             Get-ChildItem "$tmp/up_win" -Recurse -Filter "upscayl-bin.exe" | Select-Object -First 1 | Copy-Item -Destination dist_win/bin/upscayl-bin.exe
           }
 
+          # Portable ZIP
           Compress-Archive -Path dist_win/* -DestinationPath AetherScale_Studio-windows-x64.zip -Force
+
+          # Inno Setup EXE installer
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          if ([string]::IsNullOrWhiteSpace($ver) -or $ver -eq "main") { $ver = "2.1.2" }
+          & $iscc "/DMyAppVersion=$ver" "installer\windows\aetherscale.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
-          files: AetherScale_Studio-windows-x64.zip
+          files: |
+            AetherScale_Studio-Setup.exe
+            AetherScale_Studio-windows-x64.zip
 
   build-linux:
     runs-on: ubuntu-latest
@@ -83,7 +96,7 @@ jobs:
           cargo test
           cargo build --release
 
-      - name: Package Linux Release
+      - name: Package Linux Tarball & DEB
         run: |
           mkdir -p dist_linux/bin
           cp aetherscale_rs/target/release/aetherscale dist_linux/AetherScale_Studio
@@ -104,9 +117,55 @@ jobs:
             chmod +x dist_linux/bin/upscayl-bin || true
           fi
 
+          # Portable tar.gz
           tar -czf AetherScale_Studio-linux-x64.tar.gz -C dist_linux .
+
+          # Debian .deb package
+          VER="${GITHUB_REF_NAME#v}"
+          if [ -z "$VER" ] || [ "$VER" = "main" ]; then VER="2.1.2"; fi
+          DEB_DIR="deb_pkg"
+          mkdir -p "$DEB_DIR/DEBIAN"
+          mkdir -p "$DEB_DIR/opt/aetherscale-studio"
+          mkdir -p "$DEB_DIR/usr/bin"
+          mkdir -p "$DEB_DIR/usr/share/applications"
+          mkdir -p "$DEB_DIR/usr/share/icons/hicolor/256x256/apps"
+
+          cp -r dist_linux/* "$DEB_DIR/opt/aetherscale-studio/"
+          cp app_icon.png "$DEB_DIR/usr/share/icons/hicolor/256x256/apps/aetherscale-studio.png"
+
+          cat > "$DEB_DIR/usr/bin/aetherscale-studio" << 'EOF'
+          #!/bin/sh
+          exec /opt/aetherscale-studio/AetherScale_Studio "$@"
+          EOF
+          chmod 755 "$DEB_DIR/usr/bin/aetherscale-studio"
+
+          cat > "$DEB_DIR/usr/share/applications/aetherscale-studio.desktop" << 'EOF'
+          [Desktop Entry]
+          Name=AetherScale Studio
+          Comment=AI Image Upscaler, Background Remover & Converter
+          Exec=/usr/bin/aetherscale-studio
+          Icon=aetherscale-studio
+          Terminal=false
+          Type=Application
+          Categories=Graphics;Photography;
+          EOF
+
+          cat > "$DEB_DIR/DEBIAN/control" << EOF
+          Package: aetherscale-studio
+          Version: ${VER}
+          Section: graphics
+          Priority: optional
+          Architecture: amd64
+          Depends: libgtk-3-0, libvulkan1, libxkbcommon0
+          Maintainer: AetherScale <https://github.com/bestattraction/aetherscale>
+          Description: Native AI Image Upscaler, Background Remover & Converter
+          EOF
+
+          dpkg-deb --build "$DEB_DIR" "aetherscale-studio_${VER}_amd64.deb"
 
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
-          files: AetherScale_Studio-linux-x64.tar.gz
+          files: |
+            aetherscale-studio_*_amd64.deb
+            AetherScale_Studio-linux-x64.tar.gz
