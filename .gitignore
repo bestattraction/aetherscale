@@ -1,0 +1,12 @@
+# Build artifacts & dependencies
+aetherscale_rs/target/
+**/*.rs.bk
+
+# Large binaries, DLLs, and AI model weights (downloaded on demand)
+AetherScale_Studio.exe
+*.dll
+bin/*.exe
+bin/upscayl-bin
+models_onnx/*.onnx
+models_ncnn/*.bin
+models_ncnn/*.param

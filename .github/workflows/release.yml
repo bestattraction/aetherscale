@@ -1,0 +1,112 @@
+name: Build & Release AetherScale Studio
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: aetherscale_rs
+
+      - name: Test & Build Windows Release
+        working-directory: aetherscale_rs
+        run: |
+          cargo test
+          cargo build --release
+
+      - name: Download ONNX Runtime DirectML & Upscayl NCNN Binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist_win/bin | Out-Null
+          Copy-Item aetherscale_rs/target/release/aetherscale.exe dist_win/AetherScale_Studio.exe
+
+          # Fetch Microsoft.ML.OnnxRuntime.DirectML DLLs
+          $v = Invoke-RestMethod -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/index.json"
+          $latest = $v.versions[-1]
+          $tmp = "$env:RUNNER_TEMP/ort_dml"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/$latest/microsoft.ml.onnxruntime.directml.$latest.nupkg" -OutFile "$tmp/ort.zip"
+          Expand-Archive -Path "$tmp/ort.zip" -DestinationPath $tmp -Force
+          Copy-Item "$tmp/runtimes/win-x64/native/*.dll" dist_win/ -Force
+
+          # Fetch DirectML.dll
+          $dml = Invoke-RestMethod -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/index.json"
+          $dmlVer = $dml.versions[-1]
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/$dmlVer/microsoft.ai.directml.$dmlVer.nupkg" -OutFile "$tmp/dml.zip"
+          Expand-Archive -Path "$tmp/dml.zip" -DestinationPath "$tmp/dml" -Force
+          Copy-Item "$tmp/dml/bin/x64-win/DirectML.dll" dist_win/ -Force
+
+          # Fetch upscayl-bin.exe from upscayl-ncnn latest release
+          $up = Invoke-RestMethod -Uri "https://api.github.com/repos/upscayl/upscayl-ncnn/releases/latest"
+          $winAsset = $up.assets | Where-Object { $_.name -match "win" -and $_.name -match "\.zip$" } | Select-Object -First 1
+          if ($winAsset) {
+            Invoke-WebRequest -Uri $winAsset.browser_download_url -OutFile "$tmp/upscayl_win.zip"
+            Expand-Archive -Path "$tmp/upscayl_win.zip" -DestinationPath "$tmp/up_win" -Force
+            Get-ChildItem "$tmp/up_win" -Recurse -Filter "upscayl-bin.exe" | Select-Object -First 1 | Copy-Item -Destination dist_win/bin/upscayl-bin.exe
+          }
+
+          Compress-Archive -Path dist_win/* -DestinationPath AetherScale_Studio-windows-x64.zip -Force
+
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: AetherScale_Studio-windows-x64.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: aetherscale_rs
+
+      - name: Install Linux GUI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libgtk-3-dev libvulkan1
+
+      - name: Test & Build Linux Release
+        working-directory: aetherscale_rs
+        run: |
+          cargo test
+          cargo build --release
+
+      - name: Package Linux Release
+        run: |
+          mkdir -p dist_linux/bin
+          cp aetherscale_rs/target/release/aetherscale dist_linux/AetherScale_Studio
+          chmod +x dist_linux/AetherScale_Studio
+
+          # Fetch ONNX Runtime Linux x64
+          ORT_VER=$(curl -s https://api.github.com/repos/microsoft/onnxruntime/releases/latest | grep -Po '"tag_name": "v\K[^"]*')
+          curl -L "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VER}/onnxruntime-linux-x64-${ORT_VER}.tgz" -o /tmp/ort.tgz
+          tar -xzf /tmp/ort.tgz -C /tmp
+          cp /tmp/onnxruntime-linux-x64-${ORT_VER}/lib/libonnxruntime.so* dist_linux/
+
+          # Fetch upscayl-bin Linux
+          UPSCAYL_URL=$(curl -s https://api.github.com/repos/upscayl/upscayl-ncnn/releases/latest | grep -Po '"browser_download_url": "\K[^"]*linux[^"]*\.zip' | head -n 1)
+          if [ -n "$UPSCAYL_URL" ]; then
+            curl -L "$UPSCAYL_URL" -o /tmp/upscayl_linux.zip
+            unzip -q /tmp/upscayl_linux.zip -d /tmp/up_linux
+            find /tmp/up_linux -name "upscayl-bin" -type f -exec cp {} dist_linux/bin/upscayl-bin \;
+            chmod +x dist_linux/bin/upscayl-bin || true
+          fi
+
+          tar -czf AetherScale_Studio-linux-x64.tar.gz -C dist_linux .
+
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: AetherScale_Studio-linux-x64.tar.gz
