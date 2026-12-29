@@ -3868,6 +3868,13 @@ impl eframe::App for AetherScaleApp {
                         );
                     });
                     ui.horizontal(|ui| {
+                        ui.label(RichText::new("• LocalSR (4xHFA2k, BiRefNet & RealPLKSR):").font(FontId::proportional(11.5)));
+                        ui.hyperlink_to(
+                            "github.com/HerRei/local-upscale",
+                            "https://github.com/HerRei/local-upscale",
+                        );
+                    });
+                    ui.horizontal(|ui| {
                         ui.label(RichText::new("• BiRefNet-lite ONNX (rembg):").font(FontId::proportional(11.5)));
                         ui.hyperlink_to(
                             "github.com/danielgatis/rembg",
