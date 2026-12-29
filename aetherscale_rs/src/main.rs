@@ -95,6 +95,49 @@ enum EngineKind {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
+enum BgModel {
+    Lite,
+    Full,
+}
+
+impl BgModel {
+    fn filename(&self) -> &'static str {
+        match self {
+            BgModel::Lite => "BiRefNet-lite.onnx",
+            BgModel::Full => "BiRefNet-general.onnx",
+        }
+    }
+
+    fn label(&self) -> &'static str {
+        match self {
+            BgModel::Lite => "Lite (Cepat, 214 MB)",
+            BgModel::Full => "Full (Detail, 928 MB)",
+        }
+    }
+
+    fn fallback_url(&self) -> &'static str {
+        match self {
+            BgModel::Lite => "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
+            BgModel::Full => "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-epoch_244.onnx",
+        }
+    }
+
+    fn to_config_str(&self) -> &'static str {
+        match self {
+            BgModel::Lite => "lite",
+            BgModel::Full => "full",
+        }
+    }
+
+    fn from_config_str(s: &str) -> Self {
+        match s.trim().to_lowercase().as_str() {
+            "full" => BgModel::Full,
+            _ => BgModel::Lite,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum ProcessMode {
     Upscale,
     ConvertCompress,
@@ -175,21 +218,12 @@ const MODELS: &[ModelInfo] = &[
         engine: EngineKind::Ncnn,
     },
     ModelInfo {
-        id: "4x-AnimeSharp",
-        name: "AnimeSharp",
-        desc: "Logo, garis tegas, screenshot UI & anime/vektor.",
+        id: "4xHFA2k",
+        name: "HFA2k (Anime)",
+        desc: "Terbaik untuk anime, ilustrasi, komik & line-art bersih.",
         scale: 4,
         badge: "ANIME",
-        recommended_tag: None,
-        engine: EngineKind::Ncnn,
-    },
-    ModelInfo {
-        id: "4x_NMKD-Siax_200k",
-        name: "NMKD Siax",
-        desc: "Restorasi foto buram & kompresi JPEG artefak berat.",
-        scale: 4,
-        badge: "RESTORE",
-        recommended_tag: None,
+        recommended_tag: Some("TERBAIK ANIME"),
         engine: EngineKind::Ncnn,
     },
 ];
@@ -404,6 +438,7 @@ impl ViewMode {
 struct AppSettings {
     process_mode: ProcessMode,
     remove_bg: bool,
+    bg_model: BgModel,
     selected_model_idx: usize,
     selected_scale: f32,
     selected_crop_ratio: CropRatio,
@@ -425,6 +460,7 @@ impl Default for AppSettings {
         Self {
             process_mode: ProcessMode::Upscale,
             remove_bg: false,
+            bg_model: BgModel::Lite,
             selected_model_idx: 0,
             selected_scale: 4.0,
             selected_crop_ratio: CropRatio::None,
@@ -481,6 +517,7 @@ impl AppSettings {
         format!(
             "process_mode={}\n\
              remove_bg={}\n\
+             bg_model={}\n\
              selected_model_idx={}\n\
              selected_scale={:.4}\n\
              selected_crop_ratio={}\n\
@@ -497,6 +534,7 @@ impl AppSettings {
              win_h={:.1}\n",
             self.process_mode.to_config_str(),
             self.remove_bg,
+            self.bg_model.to_config_str(),
             self.selected_model_idx,
             self.selected_scale,
             self.selected_crop_ratio.to_config_str(),
@@ -533,6 +571,7 @@ impl AppSettings {
                         s.remove_bg = b;
                     }
                 }
+                "bg_model" => s.bg_model = BgModel::from_config_str(v),
                 "selected_model_idx" => {
                     if let Ok(idx) = v.parse::<usize>() {
                         if idx < MODELS.len() {
@@ -679,6 +718,7 @@ struct AetherScaleApp {
 
     process_mode: ProcessMode,
     remove_bg: bool,
+    bg_model: BgModel,
     selected_model_idx: usize,
     selected_scale: f32,
     selected_crop_ratio: CropRatio,
@@ -796,6 +836,7 @@ impl AetherScaleApp {
 
             process_mode: settings.process_mode,
             remove_bg: settings.remove_bg,
+            bg_model: settings.bg_model,
             selected_model_idx: settings.selected_model_idx,
             selected_scale: settings.selected_scale,
             selected_crop_ratio: settings.selected_crop_ratio,
@@ -847,6 +888,7 @@ impl AetherScaleApp {
         AppSettings {
             process_mode: self.process_mode,
             remove_bg: self.remove_bg,
+            bg_model: self.bg_model,
             selected_model_idx: self.selected_model_idx,
             selected_scale: self.selected_scale,
             selected_crop_ratio: self.selected_crop_ratio,
@@ -874,9 +916,8 @@ impl AetherScaleApp {
                     "WinkyUpscaler2-Detailed_x4_dynamic" => "WinkyDetailed2".to_string(),
                     "4xNomos8kSC" => "Nomos8kSC".to_string(),
                     "4x-UltraSharp" => "UltraSharp".to_string(),
-                    "4x-AnimeSharp" => "AnimeSharp".to_string(),
+                    "4xHFA2k" => "HFA2k".to_string(),
                     "4x_foolhardy_Remacri" => "Remacri".to_string(),
-                    "4x_NMKD-Siax_200k" => "Siax".to_string(),
                     _ => m.name.replace([' ', '-'], ""),
                 },
                 None => "Model".to_string(),
@@ -987,8 +1028,8 @@ impl AetherScaleApp {
         }
     }
 
-    fn is_birefnet_available(&self) -> bool {
-        self.onnx_models_dir.join("BiRefNet-lite.onnx").is_file()
+    fn is_bg_model_available(&self) -> bool {
+        self.onnx_models_dir.join(self.bg_model.filename()).is_file()
     }
 
     fn writable_models_dir(preferred: &Path, sub: &str) -> PathBuf {
@@ -1296,6 +1337,7 @@ impl AetherScaleApp {
         let model_engine = model.engine;
         let process_mode = self.process_mode;
         let remove_bg = self.remove_bg;
+        let bg_model_file = self.bg_model.filename().to_string();
         let scale = self.selected_scale;
         let tx = self.tx.clone();
 
@@ -1397,7 +1439,7 @@ impl AetherScaleApp {
             };
 
             if remove_bg {
-                let birefnet_path = onnx_models_dir.join("BiRefNet-lite.onnx");
+                let birefnet_path = onnx_models_dir.join(&bg_model_file);
                 match ai_onnx::remove_background_onnx(&birefnet_path, &result_img) {
                     Ok((cutout, _mask)) => {
                         result_img = image::DynamicImage::ImageRgba8(cutout);
@@ -1440,6 +1482,7 @@ impl AetherScaleApp {
         let model_engine = model.engine;
         let process_mode = self.process_mode;
         let remove_bg = self.remove_bg;
+        let bg_model_file = self.bg_model.filename().to_string();
 
         if process_mode == ProcessMode::Upscale && model_engine == EngineKind::Ncnn && !self.bin_path.exists() {
             self.status_msg = format!("Engine NCNN tidak ditemukan di: {:?}", self.bin_path);
@@ -1696,7 +1739,7 @@ impl AetherScaleApp {
 
                         let mut mask_opt: Option<image::GrayImage> = None;
                         if remove_bg {
-                            let birefnet_path = onnx_models_dir.join("BiRefNet-lite.onnx");
+                            let birefnet_path = onnx_models_dir.join(&bg_model_file);
                             match ai_onnx::remove_background_onnx(&birefnet_path, &final_img) {
                                 Ok((cutout, mask)) => {
                                     // For PSD, keep original RGB intact and attach mask as editable Layer Mask!
@@ -2491,7 +2534,7 @@ impl eframe::App for AetherScaleApp {
                             if ui
                                 .checkbox(
                                     &mut rbg,
-                                    RichText::new("Hapus Background (BiRefNet-lite AI)")
+                                    RichText::new("Hapus Background (BiRefNet AI)")
                                         .font(FontId::proportional(12.0))
                                         .strong()
                                         .color(Color32::WHITE),
@@ -2502,12 +2545,19 @@ impl eframe::App for AetherScaleApp {
                                 self.export_suffix = self.default_suffix();
                                 self.canvas.tex_after = None;
                             }
+                            if self.remove_bg {
+                                ui.add_space(3.0);
+                                ui.horizontal(|ui| {
+                                    ui.radio_value(&mut self.bg_model, BgModel::Lite, BgModel::Lite.label());
+                                    ui.radio_value(&mut self.bg_model, BgModel::Full, BgModel::Full.label());
+                                });
+                            }
                             ui.label(
                                 RichText::new("Output transparan (PNG/WEBP) atau Layer Mask (.PSD)")
                                     .font(FontId::proportional(10.5))
                                     .color(Color32::from_rgb(148, 163, 184)),
                             );
-                            if self.remove_bg && !self.is_birefnet_available() {
+                            if self.remove_bg && !self.is_bg_model_available() {
                                 ui.add_space(4.0);
                                 if self.is_downloading_model {
                                     ui.add(
@@ -2516,7 +2566,7 @@ impl eframe::App for AetherScaleApp {
                                     );
                                 } else {
                                     let dl_btn = egui::Button::new(
-                                        RichText::new("⬇ Unduh BiRefNet-lite (~214 MB)")
+                                        RichText::new(format!("⬇ Unduh {}", self.bg_model.label()))
                                             .font(FontId::proportional(11.0))
                                             .strong()
                                             .color(Color32::WHITE),
@@ -2526,12 +2576,17 @@ impl eframe::App for AetherScaleApp {
                                     if ui.add(dl_btn).clicked() {
                                         let dir = Self::writable_models_dir(&self.onnx_models_dir, "models_onnx");
                                         self.onnx_models_dir = dir.clone();
+                                        let fname = self.bg_model.filename().to_string();
+                                        let mirror_url = format!(
+                                            "https://github.com/bestattraction/aetherscale/releases/download/models-v1/{}",
+                                            fname
+                                        );
                                         self.trigger_model_download(
-                                            "BiRefNet-lite".to_string(),
+                                            format!("BiRefNet ({})", self.bg_model.to_config_str()),
                                             vec![(
-                                                dir.join("BiRefNet-lite.onnx"),
-                                                "https://github.com/bestattraction/aetherscale/releases/download/models-v1/BiRefNet-lite.onnx".to_string(),
-                                                "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx".to_string(),
+                                                dir.join(&fname),
+                                                mirror_url,
+                                                self.bg_model.fallback_url().to_string(),
                                             )],
                                         );
                                     }
@@ -2649,10 +2704,6 @@ impl eframe::App for AetherScaleApp {
                                                     "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.param",
                                                     "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.bin",
                                                 ),
-                                                "4x_NMKD-Siax_200k" => (
-                                                    "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4x_NMKD-Siax_200k.param",
-                                                    "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4x_NMKD-Siax_200k.bin",
-                                                ),
                                                 "4x_foolhardy_Remacri" => (
                                                     "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.param",
                                                     "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.bin",
@@ -2662,8 +2713,8 @@ impl eframe::App for AetherScaleApp {
                                                     "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.bin",
                                                 ),
                                                 _ => (
-                                                    "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.param",
-                                                    "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.bin",
+                                                    "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xHFA2k.param",
+                                                    "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xHFA2k.bin",
                                                 ),
                                             };
                                             vec![
@@ -3866,6 +3917,7 @@ mod tests {
         let original = AppSettings {
             process_mode: ProcessMode::ConvertCompress,
             remove_bg: true,
+            bg_model: BgModel::Full,
             selected_model_idx: 2,
             selected_scale: 2.0,
             selected_crop_ratio: CropRatio::R16x9,
