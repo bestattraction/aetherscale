@@ -1999,7 +1999,7 @@ impl eframe::App for AetherScaleApp {
 
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("v2.1 Vulkan + DirectML ONNX")
+                        RichText::new(concat!("v", env!("CARGO_PKG_VERSION"), " Vulkan + DirectML ONNX"))
                             .font(FontId::proportional(11.5))
                             .color(Color32::from_rgb(148, 163, 184)),
                     );
@@ -3709,7 +3709,7 @@ impl eframe::App for AetherScaleApp {
                 )
                 .show(ctx, |ui| {
                     ui.label(
-                        RichText::new("AetherScale Studio v2.1")
+                        RichText::new(concat!("AetherScale Studio v", env!("CARGO_PKG_VERSION")))
                             .font(FontId::proportional(16.0))
                             .strong()
                             .color(Color32::WHITE),
