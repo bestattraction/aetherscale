@@ -72,5 +72,7 @@ cargo build --release
 
 - [WinkyUpscaler-2](https://github.com/zyromay/WinkyUpscaler-2) — Model *WinkyNet Fast & Detailed* (Apache-2.0)
 - [Winky](https://github.com/zyromay/Winky) — Inspirasi arsitektur & workflow
-- [rembg](https://github.com/danielgatis/rembg) / [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) — Model *BiRefNet-lite* ONNX
-- [upscayl-ncnn](https://github.com/upscayl/upscayl-ncnn) — Engine NCNN Vulkan
+- [LocalSR](https://github.com/HerRei/local-upscale) — Inspirasi & referensi model (*RealPLKSR NomosWebPhoto*, *4xHFA2k*, *BiRefNet*)
+- [4xNomosWebPhoto_RealPLKSR](https://huggingface.co/Phips/4xNomosWebPhoto_RealPLKSR) — Model restorasi foto web oleh Philip Hofmann (*Phhofm*)
+- [rembg](https://github.com/danielgatis/rembg) / [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) — Model *BiRefNet-lite* & *BiRefNet-general* ONNX
+- [upscayl-ncnn](https://github.com/upscayl/upscayl-ncnn) & [upscayl/custom-models](https://github.com/upscayl/custom-models) — Engine NCNN Vulkan & model NCNN (*4xNomos8kSC*, *4xHFA2k*, *Remacri*, *UltraSharp*)
