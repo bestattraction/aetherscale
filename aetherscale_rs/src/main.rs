@@ -191,6 +191,15 @@ const MODELS: &[ModelInfo] = &[
         engine: EngineKind::Onnx,
     },
     ModelInfo {
+        id: "4xNomosWebPhoto_RealPLKSR",
+        name: "RealPLKSR NomosWebPhoto",
+        desc: "Terbaik untuk foto web/kamera terkompresi & restorasi detail.",
+        scale: 4,
+        badge: "WEB",
+        recommended_tag: Some("FOTO WEB RUSAK"),
+        engine: EngineKind::Onnx,
+    },
+    ModelInfo {
         id: "4xNomos8kSC",
         name: "Nomos 8K SC",
         desc: "All-rounder alami, tekstur natural & film grain.",
@@ -914,6 +923,7 @@ impl AetherScaleApp {
                 Some(m) => match m.id {
                     "WinkyUpscaler2-Fast_x4_dynamic" => "WinkyFast2".to_string(),
                     "WinkyUpscaler2-Detailed_x4_dynamic" => "WinkyDetailed2".to_string(),
+                    "4xNomosWebPhoto_RealPLKSR" => "NomosWebPhoto".to_string(),
                     "4xNomos8kSC" => "Nomos8kSC".to_string(),
                     "4x-UltraSharp" => "UltraSharp".to_string(),
                     "4xHFA2k" => "HFA2k".to_string(),
@@ -2611,7 +2621,7 @@ impl eframe::App for AetherScaleApp {
                             let quick_picks = [
                                 (0usize, "Winky Fast"),
                                 (1usize, "Winky Detail"),
-                                (2usize, "Nomos 8K"),
+                                (3usize, "Nomos 8K"),
                             ];
                             let btn_w = ((ui.available_width() - spacing * 2.0) / 3.0).max(70.0);
                             for (m_idx, short_label) in quick_picks {
@@ -2692,7 +2702,8 @@ impl eframe::App for AetherScaleApp {
                                             );
                                             let fallback_url = match sel_model.id {
                                                 "WinkyUpscaler2-Fast_x4_dynamic" => "https://github.com/zyromay/WinkyUpscaler-2/releases/download/v2.0/WinkyUpscaler2-Fast_x4_dynamic.onnx",
-                                                _ => "https://github.com/zyromay/WinkyUpscaler-2/releases/download/v2.0/WinkyUpscaler2-Detailed_x4_dynamic.onnx",
+                                                "WinkyUpscaler2-Detailed_x4_dynamic" => "https://github.com/zyromay/WinkyUpscaler-2/releases/download/v2.0/WinkyUpscaler2-Detailed_x4_dynamic.onnx",
+                                                _ => "https://github.com/bestattraction/aetherscale/releases/download/models-v1/4xNomosWebPhoto_RealPLKSR.onnx",
                                             };
                                             vec![(dir.join(&fname), mirror_url, fallback_url.to_string())]
                                         }
