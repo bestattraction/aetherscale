@@ -684,6 +684,7 @@ enum WorkerMessage {
     ModelDownloadProgress(String, f32),
     ModelDownloadFinished(String),
     ModelDownloadError(String),
+    UpdateCheckResult(Result<(String, String), String>),
 }
 
 struct CanvasState {
@@ -764,6 +765,10 @@ struct AetherScaleApp {
     is_downloading_model: bool,
     download_label: String,
     download_progress: f32,
+    is_checking_update: bool,
+    update_status: Option<String>,
+    update_download_url: Option<String>,
+    update_version: Option<String>,
 
     // Persistent window & settings state
     win_maximized: bool,
@@ -879,6 +884,10 @@ impl AetherScaleApp {
             is_downloading_model: false,
             download_label: String::new(),
             download_progress: 0.0,
+            is_checking_update: false,
+            update_status: None,
+            update_download_url: None,
+            update_version: None,
 
             win_maximized: settings.maximized,
             win_fullscreen: settings.fullscreen,
@@ -1146,6 +1155,90 @@ impl AetherScaleApp {
             }
 
             let _ = tx.send(WorkerMessage::ModelDownloadFinished(label));
+        });
+    }
+
+    fn trigger_update_check(&mut self) {
+        if self.is_checking_update {
+            return;
+        }
+        self.is_checking_update = true;
+        self.update_status = Some("Menghubungi GitHub Releases...".to_string());
+        let tx = self.tx.clone();
+
+        thread::spawn(move || {
+            let resp = match ureq::get("https://api.github.com/repos/bestattraction/aetherscale/releases/latest")
+                .header("User-Agent", "AetherScale-Studio")
+                .call()
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    let _ = tx.send(WorkerMessage::UpdateCheckResult(Err(format!("{}", e))));
+                    return;
+                }
+            };
+            let body = match resp.into_body().read_to_string() {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = tx.send(WorkerMessage::UpdateCheckResult(Err(format!("{}", e))));
+                    return;
+                }
+            };
+
+            let extract_str = |key: &str| -> Option<String> {
+                let pat = format!("\"{}\":\"", key);
+                let start = body.find(&pat)? + pat.len();
+                let end = body[start..].find('"')? + start;
+                Some(body[start..end].to_string())
+            };
+
+            let tag = match extract_str("tag_name") {
+                Some(t) => t,
+                None => {
+                    let _ = tx.send(WorkerMessage::UpdateCheckResult(Err("Tag rilis tidak ditemukan".to_string())));
+                    return;
+                }
+            };
+
+            let mut urls = Vec::new();
+            let mut search_from = 0;
+            let url_pat = "\"browser_download_url\":\"";
+            while let Some(pos) = body[search_from..].find(url_pat) {
+                let s = search_from + pos + url_pat.len();
+                if let Some(e) = body[s..].find('"') {
+                    urls.push(body[s..s + e].to_string());
+                    search_from = s + e + 1;
+                } else {
+                    break;
+                }
+            }
+
+            let preferred_url = if cfg!(windows) {
+                urls.iter()
+                    .find(|u| u.ends_with("Setup.exe"))
+                    .or_else(|| urls.iter().find(|u| u.contains("windows") && u.ends_with(".zip")))
+                    .cloned()
+            } else {
+                let os_rel = std::fs::read_to_string("/etc/os-release").unwrap_or_default().to_lowercase();
+                if os_rel.contains("arch") || os_rel.contains("manjaro") || os_rel.contains("endeavouros") {
+                    urls.iter().find(|u| u.ends_with(".pkg.tar.zst"))
+                } else if os_rel.contains("debian") || os_rel.contains("ubuntu") || os_rel.contains("mint") || os_rel.contains("pop") {
+                    urls.iter().find(|u| u.ends_with(".deb"))
+                } else if os_rel.contains("fedora") || os_rel.contains("opensuse") || os_rel.contains("rhel") {
+                    urls.iter().find(|u| u.ends_with(".rpm"))
+                } else {
+                    None
+                }
+                .or_else(|| urls.iter().find(|u| u.ends_with(".AppImage")))
+                .or_else(|| urls.iter().find(|u| u.ends_with(".tar.gz")))
+                .cloned()
+            };
+
+            let final_url = preferred_url.unwrap_or_else(|| {
+                format!("https://github.com/bestattraction/aetherscale/releases/tag/{}", tag)
+            });
+
+            let _ = tx.send(WorkerMessage::UpdateCheckResult(Ok((tag, final_url))));
         });
     }
 
@@ -1845,6 +1938,27 @@ impl AetherScaleApp {
                 WorkerMessage::ModelDownloadError(err) => {
                     self.is_downloading_model = false;
                     self.status_msg = format!("Download model gagal: {}", err);
+                }
+                WorkerMessage::UpdateCheckResult(res) => {
+                    self.is_checking_update = false;
+                    match res {
+                        Ok((tag, url)) => {
+                            let latest_clean = tag.trim_start_matches('v');
+                            let current = env!("CARGO_PKG_VERSION");
+                            if latest_clean != current {
+                                self.update_version = Some(tag.clone());
+                                self.update_download_url = Some(url);
+                                self.update_status = Some(format!("Tersedia versi baru: {} (saat ini v{})", tag, current));
+                            } else {
+                                self.update_version = None;
+                                self.update_download_url = None;
+                                self.update_status = Some(format!("Aplikasi sudah versi terbaru (v{}).", current));
+                            }
+                        }
+                        Err(e) => {
+                            self.update_status = Some(format!("Gagal cek update: {}", e));
+                        }
+                    }
                 }
             }
         }
@@ -3760,6 +3874,52 @@ impl eframe::App for AetherScaleApp {
                             "https://github.com/danielgatis/rembg",
                         );
                     });
+
+                    ui.add_space(12.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+
+                    ui.horizontal(|ui| {
+                        let chk_btn = egui::Button::new(
+                            RichText::new(if self.is_checking_update {
+                                "Mengecek update..."
+                            } else {
+                                "Cek Update (Sesuai OS/Arsitektur)"
+                            })
+                            .font(FontId::proportional(11.5))
+                            .color(Color32::WHITE),
+                        )
+                        .fill(Color32::from_rgb(37, 99, 235))
+                        .rounding(Rounding::same(5.0));
+
+                        if ui.add_enabled(!self.is_checking_update, chk_btn).clicked() {
+                            self.trigger_update_check();
+                        }
+
+                        if let Some(url) = &self.update_download_url {
+                            let ver_lbl = self.update_version.as_deref().unwrap_or("Baru");
+                            let dl_upd = egui::Button::new(
+                                RichText::new(format!("⬇ Unduh {}", ver_lbl))
+                                    .font(FontId::proportional(11.5))
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            )
+                            .fill(Color32::from_rgb(13, 148, 136))
+                            .rounding(Rounding::same(5.0));
+                            if ui.add(dl_upd).clicked() {
+                                let _ = open::that(url);
+                            }
+                        }
+                    });
+
+                    if let Some(st) = &self.update_status {
+                        ui.add_space(3.0);
+                        ui.label(
+                            RichText::new(st)
+                                .font(FontId::proportional(11.0))
+                                .color(Color32::from_rgb(56, 189, 248)),
+                        );
+                    }
 
                     ui.add_space(12.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

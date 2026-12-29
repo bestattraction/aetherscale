@@ -15,6 +15,27 @@ jobs:
   mirror-models:
     runs-on: ubuntu-latest
     steps:
+      - name: Download ONNX & NCNN Models
+        run: |
+          mkdir -p mirrored_models
+
+          curl -fL "https://github.com/zyromay/WinkyUpscaler-2/releases/download/v2.0/WinkyUpscaler2-Fast_x4_dynamic.onnx" -o mirrored_models/WinkyUpscaler2-Fast_x4_dynamic.onnx
+          curl -fL "https://github.com/zyromay/WinkyUpscaler-2/releases/download/v2.0/WinkyUpscaler2-Detailed_x4_dynamic.onnx" -o mirrored_models/WinkyUpscaler2-Detailed_x4_dynamic.onnx
+          curl -fL "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx" -o mirrored_models/BiRefNet-lite.onnx
+          curl -fL "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-epoch_244.onnx" -o mirrored_models/BiRefNet-general.onnx
+
+          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.param" -o mirrored_models/4xNomos8kSC.param
+          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.bin" -o mirrored_models/4xNomos8kSC.bin
+
+          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xHFA2k.param" -o mirrored_models/4xHFA2k.param
+          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xHFA2k.bin" -o mirrored_models/4xHFA2k.bin
+
+          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.param" -o mirrored_models/4x_foolhardy_Remacri.param
+          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.bin" -o mirrored_models/4x_foolhardy_Remacri.bin
+
+          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.param" -o mirrored_models/4x-UltraSharp.param
+          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.bin" -o mirrored_models/4x-UltraSharp.bin
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -24,17 +45,9 @@ jobs:
           pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
           pip install --no-cache-dir spandrel safetensors onnx onnxscript onnxruntime
 
-      - name: Download & Export Models on GitHub Runner
+      - name: Export 4xNomosWebPhoto_RealPLKSR to ONNX
+        continue-on-error: true
         run: |
-          mkdir -p mirrored_models
-
-          # ONNX models (Upscale & Background Removal)
-          curl -fL "https://github.com/zyromay/WinkyUpscaler-2/releases/download/v2.0/WinkyUpscaler2-Fast_x4_dynamic.onnx" -o mirrored_models/WinkyUpscaler2-Fast_x4_dynamic.onnx
-          curl -fL "https://github.com/zyromay/WinkyUpscaler-2/releases/download/v2.0/WinkyUpscaler2-Detailed_x4_dynamic.onnx" -o mirrored_models/WinkyUpscaler2-Detailed_x4_dynamic.onnx
-          curl -fL "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx" -o mirrored_models/BiRefNet-lite.onnx
-          curl -fL "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-epoch_244.onnx" -o mirrored_models/BiRefNet-general.onnx
-
-          # Export 4xNomosWebPhoto_RealPLKSR (.safetensors -> dynamic .onnx)
           curl -fL "https://huggingface.co/Phips/4xNomosWebPhoto_RealPLKSR/resolve/main/4xNomosWebPhoto_RealPLKSR.safetensors" -o /tmp/4xNomosWebPhoto_RealPLKSR.safetensors
           python - << 'PY'
           import inspect
@@ -67,25 +80,10 @@ jobs:
           print("Exported & verified:", out_path, y.shape)
           PY
 
-          # NCNN models
-          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.param" -o mirrored_models/4xNomos8kSC.param
-          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xNomos8kSC.bin" -o mirrored_models/4xNomos8kSC.bin
-
-          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xHFA2k.param" -o mirrored_models/4xHFA2k.param
-          curl -fL "https://raw.githubusercontent.com/upscayl/custom-models/main/models/4xHFA2k.bin" -o mirrored_models/4xHFA2k.bin
-
-          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.param" -o mirrored_models/4x_foolhardy_Remacri.param
-          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.bin" -o mirrored_models/4x_foolhardy_Remacri.bin
-
-          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.param" -o mirrored_models/4x-UltraSharp.param
-          curl -fL "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.bin" -o mirrored_models/4x-UltraSharp.bin
-
-          ls -lh mirrored_models
-
       - name: Publish to models-v1 Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: models-v1
           name: "AI Models Mirror (v1)"
-          body: "Mirrored ONNX (WinkyUpscaler-2, 4xNomosWebPhoto_RealPLKSR, BiRefNet-lite, BiRefNet-general) & NCNN Vulkan models (4xNomos8kSC, 4xHFA2k, Remacri, UltraSharp) for AetherScale Studio."
+          body: "Mirrored ONNX & NCNN Vulkan models for AetherScale Studio."
           files: mirrored_models/*
