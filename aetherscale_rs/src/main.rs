@@ -32,12 +32,85 @@ fn save_fast_png(img: &image::DynamicImage, path: &Path) -> Result<(), image::Im
     )
 }
 
+fn save_smart_png(rgba: &image::RgbaImage, out_path: &Path, quality: u8) -> Result<(), String> {
+    let w = rgba.width() as usize;
+    let h = rgba.height() as usize;
+    if w == 0 || h == 0 {
+        return Err("Dimensi gambar 0x0 tidak valid untuk PNG".to_string());
+    }
+
+    let pixels: Vec<imagequant::RGBA> = rgba
+        .pixels()
+        .map(|p| imagequant::RGBA::new(p[0], p[1], p[2], p[3]))
+        .collect();
+
+    let mut liq = imagequant::new();
+    let _ = liq.set_speed(3);
+    let max_q = quality.clamp(70, 98);
+    let min_q = max_q.saturating_sub(25).max(30);
+    let _ = liq.set_quality(min_q, max_q);
+
+    let mut img = liq
+        .new_image(pixels.clone(), w, h, 0.0)
+        .map_err(|e| format!("Gagal inisialisasi imagequant: {}", e))?;
+    let mut res = match liq.quantize(&mut img) {
+        Ok(r) => r,
+        Err(_) => {
+            // If image has extreme gradients that cannot meet min_q in 256 colors, relax min_q to 0
+            let _ = liq.set_quality(0, max_q);
+            img = liq
+                .new_image(pixels, w, h, 0.0)
+                .map_err(|e| format!("Gagal inisialisasi imagequant: {}", e))?;
+            liq.quantize(&mut img)
+                .map_err(|e| format!("Gagal kuantisasi warna PNG: {}", e))?
+        }
+    };
+    let _ = res.set_dithering_level(0.75);
+    let (palette, indexed_pixels) = res
+        .remapped(&mut img)
+        .map_err(|e| format!("Gagal remap palet PNG: {}", e))?;
+
+    let mut plte = Vec::with_capacity(palette.len() * 3);
+    let mut trns = Vec::with_capacity(palette.len());
+    let mut has_alpha = false;
+    for c in &palette {
+        plte.push(c.r);
+        plte.push(c.g);
+        plte.push(c.b);
+        trns.push(c.a);
+        if c.a < 255 {
+            has_alpha = true;
+        }
+    }
+
+    let file = std::fs::File::create(out_path)
+        .map_err(|e| format!("Gagal membuat file PNG: {}", e))?;
+    let writer = BufWriter::new(file);
+    let mut encoder = png::Encoder::new(writer, rgba.width(), rgba.height());
+    encoder.set_color(png::ColorType::Indexed);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::High);
+    encoder.set_palette(plte);
+    if has_alpha {
+        encoder.set_trns(trns);
+    }
+
+    let mut png_writer = encoder
+        .write_header()
+        .map_err(|e| format!("Gagal menulis header PNG: {}", e))?;
+    png_writer
+        .write_image_data(&indexed_pixels)
+        .map_err(|e| format!("Gagal menulis data PNG: {}", e))?;
+    Ok(())
+}
+
 fn save_encoded_image(
     img: &image::DynamicImage,
     mask: Option<&image::GrayImage>,
     out_path: &Path,
     ext: &str,
     quality: u8,
+    smart_compress: bool,
 ) -> Result<(), String> {
     match ext {
         "psd" => psd::save_psd_with_mask(&img.to_rgba8(), mask, out_path),
@@ -46,7 +119,12 @@ fn save_encoded_image(
                 .map_err(|e| format!("Gagal membuat file JPG: {}", e))?;
             let writer = BufWriter::new(file);
             let rgb = img.to_rgb8();
-            let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(writer, quality.clamp(10, 100));
+            let eff_q = if smart_compress {
+                quality.min(88).clamp(10, 100)
+            } else {
+                quality.clamp(10, 100)
+            };
+            let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(writer, eff_q);
             encoder
                 .write_image(
                     rgb.as_raw(),
@@ -59,9 +137,14 @@ fn save_encoded_image(
         "webp" => img
             .save_with_format(out_path, image::ImageFormat::WebP)
             .map_err(|e| format!("Gagal menyimpan WEBP: {}", e)),
-        _ => img
-            .save_with_format(out_path, image::ImageFormat::Png)
-            .map_err(|e| format!("Gagal menyimpan PNG: {}", e)),
+        _ => {
+            if smart_compress {
+                save_smart_png(&img.to_rgba8(), out_path, quality)
+            } else {
+                img.save_with_format(out_path, image::ImageFormat::Png)
+                    .map_err(|e| format!("Gagal menyimpan PNG: {}", e))
+            }
+        }
     }
 }
 
@@ -455,6 +538,7 @@ struct AppSettings {
     dpi: u32,
     output_format: OutputFormat,
     output_quality: u8,
+    smart_compress: bool,
     use_custom_output_dir: bool,
     custom_output_dir: Option<PathBuf>,
     view_mode: ViewMode,
@@ -477,6 +561,7 @@ impl Default for AppSettings {
             dpi: 72,
             output_format: OutputFormat::SameAsInput,
             output_quality: 95,
+            smart_compress: false,
             use_custom_output_dir: false,
             custom_output_dir: None,
             view_mode: ViewMode::SplitSlider,
@@ -534,6 +619,7 @@ impl AppSettings {
              dpi={}\n\
              output_format={}\n\
              output_quality={}\n\
+             smart_compress={}\n\
              use_custom_output_dir={}\n\
              custom_output_dir={}\n\
              view_mode={}\n\
@@ -551,6 +637,7 @@ impl AppSettings {
             self.dpi,
             self.output_format.to_config_str(),
             self.output_quality,
+            self.smart_compress,
             self.use_custom_output_dir,
             custom_dir,
             self.view_mode.to_config_str(),
@@ -610,6 +697,11 @@ impl AppSettings {
                 "output_quality" => {
                     if let Ok(q) = v.parse::<u8>() {
                         s.output_quality = q.clamp(10, 100);
+                    }
+                }
+                "smart_compress" => {
+                    if let Ok(b) = v.parse::<bool>() {
+                        s.smart_compress = b;
                     }
                 }
                 "use_custom_output_dir" => {
@@ -739,6 +831,7 @@ struct AetherScaleApp {
 
     output_format: OutputFormat,
     output_quality: u8,
+    smart_compress: bool,
     use_custom_output_dir: bool,
     custom_output_dir: Option<PathBuf>,
     bin_path: PathBuf,
@@ -861,6 +954,7 @@ impl AetherScaleApp {
 
             output_format: settings.output_format,
             output_quality: settings.output_quality,
+            smart_compress: settings.smart_compress,
             use_custom_output_dir: settings.use_custom_output_dir,
             custom_output_dir: settings.custom_output_dir.clone(),
             bin_path,
@@ -914,6 +1008,7 @@ impl AetherScaleApp {
             dpi: self.dpi,
             output_format: self.output_format,
             output_quality: self.output_quality,
+            smart_compress: self.smart_compress,
             use_custom_output_dir: self.use_custom_output_dir,
             custom_output_dir: self.custom_output_dir.clone(),
             view_mode: self.canvas.view_mode,
@@ -1614,6 +1709,7 @@ impl AetherScaleApp {
         let onnx_models_dir = self.onnx_models_dir.clone();
         let format = self.output_format;
         let quality = self.output_quality;
+        let smart_compress = self.smart_compress;
         let dpi = self.dpi;
         let custom_out_dir = if self.use_custom_output_dir {
             self.custom_output_dir.clone()
@@ -1718,7 +1814,7 @@ impl AetherScaleApp {
                     }
                 } else {
                     // NCNN Vulkan CLI
-                    let needs_post_process = remove_bg || out_ext == "psd";
+                    let needs_post_process = remove_bg || out_ext == "psd" || (smart_compress && out_ext == "png");
                     let ncnn_out_ext = if needs_post_process { "png" } else { out_ext };
                     let ncnn_out_path = if needs_post_process {
                         std::env::temp_dir().join(format!("aether_ncnn_{}.png", idx))
@@ -1799,7 +1895,7 @@ impl AetherScaleApp {
                                                             target_h,
                                                             image::imageops::FilterType::Lanczos3,
                                                         );
-                                                        let _ = save_encoded_image(&resized, None, &out_path, out_ext, quality);
+                                                        let _ = save_encoded_image(&resized, None, &out_path, out_ext, quality, smart_compress);
                                                     }
                                                 }
                                             }
@@ -1858,7 +1954,7 @@ impl AetherScaleApp {
                             }
                         }
 
-                        match save_encoded_image(&final_img, mask_opt.as_ref(), &out_path, out_ext, quality) {
+                        match save_encoded_image(&final_img, mask_opt.as_ref(), &out_path, out_ext, quality, smart_compress) {
                             Ok(()) => {
                                 set_image_dpi(&out_path, dpi);
                                 let elapsed = start_time.elapsed().as_secs_f32();
@@ -3722,7 +3818,16 @@ impl eframe::App for AetherScaleApp {
                         );
                     }
 
-                    if self.output_format != OutputFormat::Png && self.output_format != OutputFormat::Psd {
+                    ui.add_space(4.0);
+                    ui.checkbox(
+                        &mut self.smart_compress,
+                        RichText::new("Kompresi Pintar (Ala TinyPNG — hemat hingga 70% tanpa terlihat bedanya)")
+                            .font(FontId::proportional(11.5))
+                            .strong()
+                            .color(Color32::from_rgb(74, 222, 128)),
+                    );
+
+                    if self.output_format != OutputFormat::Psd && (self.output_format != OutputFormat::Png || self.smart_compress) {
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Kualitas Kompresi:").font(FontId::proportional(12.0)));
@@ -4103,6 +4208,7 @@ mod tests {
             dpi: 300,
             output_format: OutputFormat::Webp,
             output_quality: 88,
+            smart_compress: true,
             use_custom_output_dir: true,
             custom_output_dir: Some(PathBuf::from(r"D:\Exports\Upscaled")),
             view_mode: ViewMode::SideBySide,
@@ -4114,5 +4220,31 @@ mod tests {
         let serialized = original.to_config_string();
         let parsed = AppSettings::from_config_str(&serialized);
         assert_eq!(original, parsed);
+    }
+
+    #[test]
+    fn test_smart_png_compression_reduces_size() {
+        let mut rgba = image::RgbaImage::new(128, 128);
+        for y in 0..128 {
+            for x in 0..128 {
+                let r = ((x * 2) % 256) as u8;
+                let g = ((y * 2) % 256) as u8;
+                let b = (((x + y) * 3) % 256) as u8;
+                rgba.put_pixel(x, y, image::Rgba([r, g, b, 255]));
+            }
+        }
+        let std_path = std::env::temp_dir().join("aether_test_std.png");
+        let smart_path = std::env::temp_dir().join("aether_test_smart.png");
+        image::DynamicImage::ImageRgba8(rgba.clone())
+            .save_with_format(&std_path, image::ImageFormat::Png)
+            .expect("standard png save");
+        save_smart_png(&rgba, &smart_path, 90).expect("smart png save");
+
+        let std_size = std::fs::metadata(&std_path).unwrap().len();
+        let smart_size = std::fs::metadata(&smart_path).unwrap().len();
+        let _ = std::fs::remove_file(&std_path);
+        let _ = std::fs::remove_file(&smart_path);
+
+        assert!(smart_size > 0 && smart_size < std_size, "smart={} should be < std={}", smart_size, std_size);
     }
 }
