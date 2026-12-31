@@ -119,11 +119,7 @@ fn save_encoded_image(
                 .map_err(|e| format!("Gagal membuat file JPG: {}", e))?;
             let writer = BufWriter::new(file);
             let rgb = img.to_rgb8();
-            let eff_q = if smart_compress {
-                quality.min(88).clamp(10, 100)
-            } else {
-                quality.clamp(10, 100)
-            };
+            let eff_q = quality.clamp(10, 100);
             let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(writer, eff_q);
             encoder
                 .write_image(
@@ -3819,13 +3815,22 @@ impl eframe::App for AetherScaleApp {
                     }
 
                     ui.add_space(4.0);
-                    ui.checkbox(
-                        &mut self.smart_compress,
-                        RichText::new("Kompresi Pintar (Ala TinyPNG — hemat hingga 70% tanpa terlihat bedanya)")
-                            .font(FontId::proportional(11.5))
-                            .strong()
-                            .color(Color32::from_rgb(74, 222, 128)),
-                    );
+                    if ui
+                        .checkbox(
+                            &mut self.smart_compress,
+                            RichText::new("Kompresi Pintar (Ala TinyPNG — hemat hingga 70% tanpa terlihat bedanya)")
+                                .font(FontId::proportional(11.5))
+                                .strong()
+                                .color(Color32::from_rgb(74, 222, 128)),
+                        )
+                        .changed()
+                    {
+                        if self.smart_compress && self.output_quality > 88 {
+                            self.output_quality = 88;
+                        } else if !self.smart_compress && self.output_quality == 88 {
+                            self.output_quality = 95;
+                        }
+                    }
 
                     if self.output_format != OutputFormat::Psd && (self.output_format != OutputFormat::Png || self.smart_compress) {
                         ui.add_space(4.0);
